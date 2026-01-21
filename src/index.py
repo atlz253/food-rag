@@ -1,8 +1,13 @@
 import streamlit as st
 from io import BytesIO
 from rag import RAG
+from agent import Agent
 
 rag = RAG()
+agent = Agent()
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
 with st.sidebar:
     with st.container():
@@ -20,3 +25,18 @@ with st.sidebar:
                         BytesIO(uploaded_document.getvalue()), document_name=uploaded_document.name)
                     st.toast(f"Документ {uploaded_document.name} обработан")
                     chunks_count.caption(rag.get_chunks_count())
+
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+if prompt := st.chat_input("Введите ваш запрос"):
+    formatted_prompt = prompt.replace("\n", "\n\n")
+    with st.chat_message("user"):
+        st.markdown(formatted_prompt)
+    st.session_state.messages.append(
+        {"role": "user", "content": formatted_prompt})
+    with st.chat_message("assistant"):
+        response = st.write_stream(agent.query(prompt=prompt))
+    st.session_state.messages.append(
+        {"role": "assistant", "content": response})
