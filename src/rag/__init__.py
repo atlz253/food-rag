@@ -35,5 +35,12 @@ class RAG:
     def get_chunks_count(self):
         return self.collection.count()
 
+    def query_context(self, text: str, results_number: int):
+        results = self.collection.query(query_texts=[text], n_results=results_number, include=[
+                                        "documents", "metadatas", "distances"])
+        sources = results["documents"][0] if results["documents"] else []
+        return "\\n\\n".join(
+            [f"[{i+1}] {doc}" for i, doc in enumerate(sources)])
+
 
 __all__ = ["RAG"]

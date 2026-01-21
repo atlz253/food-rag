@@ -4,7 +4,7 @@ from rag import RAG
 from agent import Agent
 
 rag = RAG()
-agent = Agent()
+agent = Agent(rag=rag)
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
