@@ -3,8 +3,15 @@ from openai import OpenAI
 from rag import RAG
 from typing import Iterable, List
 from openai.types.chat import (ChatCompletionToolUnionParam, ChatCompletionMessageParam, ChatCompletionMessageToolCallUnionParam,
-                               ChatCompletionUserMessageParam, ChatCompletionAssistantMessageParam, ChatCompletionToolMessageParam)
+                               ChatCompletionUserMessageParam, ChatCompletionAssistantMessageParam, ChatCompletionToolMessageParam, ChatCompletionSystemMessageParam)
 from pydantic import BaseModel, Field
+
+SYSTEM_PROMPT = """
+Твоя роль - консультант по питанию.
+* Указывай только точную калорийность продукта из функции calories_count
+* Если функция calories_count не вернула калорийность, то упомяни об этом в ответе
+* Используй функцию rag_query когда тебя спрашивают о рецептах, там хранятся актуальные рецепты
+"""
 
 
 class CaloriesCount(BaseModel):
@@ -36,10 +43,12 @@ class Agent:
 
     def query(self, prompt: str):
         messages: List[ChatCompletionMessageParam] = [
+            ChatCompletionSystemMessageParam(
+                role="system", content=SYSTEM_PROMPT),
             ChatCompletionUserMessageParam(role="user", content=prompt)
         ]
         response = self._client.chat.completions.create(
-            model="openai/gpt-oss-20b", messages=messages, tools=self._get_tools(), tool_choice="auto", stream=False)
+            model="openai/gpt-oss-20b", messages=messages, tools=self._get_tools(), tool_choice="auto", stream=False, temperature=0.3)
 
         assistant_message = response.choices[0].message.model_dump()
         tool_calls: List[ChatCompletionMessageToolCallUnionParam] = assistant_message.get(
@@ -53,14 +62,14 @@ class Agent:
                     tool_call=tool_call, messages=messages)
 
             response = self._client.chat.completions.create(
-                model="openai/gpt-oss-20b", messages=messages, tools=self._get_tools(), tool_choice="auto", stream=False)
+                model="openai/gpt-oss-20b", messages=messages, tools=self._get_tools(), tool_choice="auto", stream=False, temperature=0.3)
 
             assistant_message = response.choices[0].message.model_dump()
             tool_calls = assistant_message.get("tool_calls", [])
             messages.append(ChatCompletionAssistantMessageParam(role="assistant", content=assistant_message.get(
                 "content"), tool_calls=tool_calls))
 
-        return self._client.chat.completions.create(model="openai/gpt-oss-20b", messages=messages, stream=True)
+        return self._client.chat.completions.create(model="openai/gpt-oss-20b", messages=messages, stream=True, temperature=0.3)
 
     def _get_tools(self) -> Iterable[ChatCompletionToolUnionParam]:
         return [{
