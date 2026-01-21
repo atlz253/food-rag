@@ -1,5 +1,20 @@
+import json
 from openai import OpenAI
 from rag import RAG
+from typing import Iterable, List
+from openai.types.chat import (ChatCompletionToolUnionParam, ChatCompletionMessageParam, ChatCompletionMessageToolCallUnionParam,
+                               ChatCompletionUserMessageParam, ChatCompletionAssistantMessageParam, ChatCompletionToolMessageParam)
+from pydantic import BaseModel, Field
+
+
+def get_calories_count():
+    return 1
+
+
+class SearchRAG(BaseModel):
+    query: str = Field(description="Запрос для поиска контекста")
+    results_number: int = Field(
+        description="Количество релевантных ответов", default=8)
 
 
 class Agent:
@@ -9,9 +24,52 @@ class Agent:
         self._rag = rag
 
     def query(self, prompt: str):
-        context = self._rag.query_context(text=prompt, results_number=8)
-        return self._client.chat.completions.create(
-            model="openai/gpt-oss-20b", messages=[{"role": "user", "content": f"контекст:\n{context}\nвопрос:\n{prompt}"}], stream=True)
+        messages: List[ChatCompletionMessageParam] = [
+            ChatCompletionUserMessageParam(role="user", content=prompt)
+        ]
+        response = self._client.chat.completions.create(
+            model="openai/gpt-oss-20b", messages=messages, tools=self._get_tools(), tool_choice="auto", stream=False)
+
+        assistant_message = response.choices[0].message.model_dump()
+        tool_calls: List[ChatCompletionMessageToolCallUnionParam] = assistant_message.get(
+            "tool_calls", [])
+        messages.append(ChatCompletionAssistantMessageParam(role="assistant", content=assistant_message.get(
+            "content"), tool_calls=tool_calls))
+
+        while tool_calls:
+            for tool_call in tool_calls:
+                self._handle_function_calling(
+                    tool_call=tool_call, messages=messages)
+
+            response = self._client.chat.completions.create(
+                model="openai/gpt-oss-20b", messages=messages, tools=self._get_tools(), tool_choice="auto", stream=False)
+
+            assistant_message = response.choices[0].message.model_dump()
+            tool_calls = assistant_message.get("tool_calls", [])
+            messages.append(ChatCompletionAssistantMessageParam(role="assistant", content=assistant_message.get(
+                "content"), tool_calls=tool_calls))
+
+        return self._client.chat.completions.create(model="openai/gpt-oss-20b", messages=messages, stream=True)
+
+    def _get_tools(self) -> Iterable[ChatCompletionToolUnionParam]:
+        return [{
+            "type": "function",
+            "function": {
+                "name": "rag_query",
+                "description": "Вызывай для получения дополнительного контекста для обработки вопроса",
+                "parameters": SearchRAG.model_json_schema()
+            }
+        }]
+
+    def _handle_function_calling(self, tool_call: ChatCompletionMessageToolCallUnionParam, messages: List[ChatCompletionMessageParam]):
+        if not isinstance(tool_call, dict) or tool_call.get("type") != "function" or "function" not in tool_call:
+            return
+        args = json.loads(tool_call["function"]["arguments"])
+        if tool_call["function"]["name"] == "rag_query":
+            context = self._rag.query_context(
+                text=args["query"], results_number=8)
+            messages.append(ChatCompletionToolMessageParam(
+                role="tool", content=context, tool_call_id=tool_call["id"]))
 
 
 __all__ = ["Agent"]
